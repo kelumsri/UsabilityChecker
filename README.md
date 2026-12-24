@@ -30,41 +30,50 @@ It supports:
 
 ```
 UsabilityChecker/
-├── app/
-│   ├── __init__.py           # Application factory, error handlers, security headers
-│   ├── config.py             # Environment-based configuration
-│   ├── db.py                 # SQLite connections (PRAGMA foreign_keys = ON), schema init
-│   ├── extensions.py         # APIError & sliding-window rate limiters
-│   ├── security.py           # scrypt hashing, session timeout, CSRF, magic-byte logo check
-│   ├── cli.py                # init-db, create-admin, seed-demo, backup-db, restore-db
-│   ├── schemas/validators.py # Request parsing, pagination, date & app validation
-│   ├── routes/
-│   │   ├── public.py         # API-001..API-006 + safe logo serving
-│   │   ├── auth.py           # API-007..API-010
-│   │   ├── admin_apps.py     # API-011..API-017
-│   │   ├── admin_responses.py# API-018..API-023
-│   │   ├── analytics.py      # API-024..API-033
-│   │   ├── exports.py        # API-034..API-036
-│   │   └── pages.py          # HTML page routes
-│   ├── services/
-│   │   ├── scoring.py        # Pure deterministic scoring (ST-01..ST-03)
-│   │   ├── statistics.py     # Descriptive, alpha, correlation, OLS, thematic summary
-│   │   ├── survey.py         # Questionnaire loader & atomic transactional submit
-│   │   ├── export_service.py # Formula-safe CSV exports
-│   │   ├── audit.py          # Operational audit log (no respondent PII)
-│   │   └── backup.py         # Online SQLite backup & integrity-checked restore
+├── Frontend/
 │   ├── templates/            # Public & researcher portal Jinja2 templates
+│   │   ├── base.html
+│   │   ├── public/
+│   │   └── admin/
 │   └── static/               # CSS design system & vanilla JS API/survey client
+│       ├── css/
+│       └── js/
+├── Backend/
+│   ├── app/
+│   │   ├── __init__.py       # Application factory (wires Frontend/ templates & static)
+│   │   ├── config.py         # Environment-based configuration
+│   │   ├── db.py             # SQLite connections (PRAGMA foreign_keys = ON), schema init
+│   │   ├── extensions.py     # APIError & sliding-window rate limiters
+│   │   ├── security.py       # scrypt hashing, session timeout, CSRF, magic-byte logo check
+│   │   ├── cli.py            # init-db, create-admin, seed-demo, backup-db, restore-db
+│   │   ├── schemas/validators.py # Request parsing, pagination, date & app validation
+│   │   ├── routes/
+│   │   │   ├── public.py         # API-001..API-006 + safe logo serving
+│   │   │   ├── auth.py           # API-007..API-010
+│   │   │   ├── admin_apps.py     # API-011..API-017
+│   │   │   ├── admin_responses.py# API-018..API-023
+│   │   │   ├── analytics.py      # API-024..API-033
+│   │   │   ├── exports.py        # API-034..API-036
+│   │   │   └── pages.py          # HTML page routes
+│   │   └── services/
+│   │       ├── scoring.py        # Pure deterministic scoring (ST-01..ST-03)
+│   │       ├── statistics.py     # Descriptive, alpha, correlation, OLS, thematic summary
+│   │       ├── survey.py         # Questionnaire loader & atomic transactional submit
+│   │       ├── export_service.py # Formula-safe CSV exports
+│   │       ├── audit.py          # Operational audit log (no respondent PII)
+│   │       └── backup.py         # Online SQLite backup & integrity-checked restore
+│   ├── migrations/
+│   │   ├── schema.sql        # Relational SQLite schema with CHECK/UNIQUE constraints
+│   │   └── seed_questions.py # Approved 22-item questionnaire v1.0
+│   ├── tests/                # Automated pytest suite
+│   ├── requirements.txt
+│   ├── run.py                # Local development server
+│   └── wsgi.py               # Production WSGI entrypoint (Gunicorn)
 ├── docs/
 │   └── PHASE0_DECISIONS.md   # Open decisions (D-01..D-08) & ethics baseline
-├── migrations/
-│   ├── schema.sql            # Relational SQLite schema with CHECK/UNIQUE constraints
-│   └── seed_questions.py     # Approved 22-item questionnaire v1.0
-├── tests/                    # Automated pytest suite
-├── .env.example
-├── requirements.txt
-├── run.py                    # Local development server
-└── wsgi.py                   # Production WSGI entrypoint (Gunicorn)
+├── instance/                 # Local SQLite DB, uploads & backups (git-ignored)
+├── pytest.ini
+└── .env.example
 ```
 
 ---
@@ -77,13 +86,13 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
 # 2. Install dependencies
-pip install -r requirements.txt
+pip install -r Backend\requirements.txt
 
 # 3. Copy environment template and set a strong SECRET_KEY
 Copy-Item .env.example .env
 
 # 4. Initialize database & seed questionnaire v1.0
-$env:FLASK_APP = "run.py"
+$env:FLASK_APP = "Backend/run.py"
 flask init-db
 
 # 5. Create your researcher account (no public registration)
@@ -93,7 +102,7 @@ flask create-admin
 flask seed-demo --count 40
 
 # 7. Run the development server
-python run.py
+python Backend\run.py
 ```
 
 Open:
@@ -115,7 +124,7 @@ Open:
 
 ```powershell
 # Create a consistent online SQLite backup in BACKUP_FOLDER
-$env:FLASK_APP = "run.py"
+$env:FLASK_APP = "Backend/run.py"
 flask backup-db
 
 # Restore (runs PRAGMA integrity_check before overwriting the target DB)
@@ -142,7 +151,7 @@ All cookie-authenticated mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`) re
 ## Production Deployment Checklist
 
 1. Set `FLASK_ENV=production`, a strong random `SECRET_KEY`, and `SESSION_COOKIE_SECURE=true` (behind HTTPS).
-2. Serve via Gunicorn on Linux hosts (e.g. Render / PythonAnywhere): `gunicorn wsgi:app`.
+2. Serve via Gunicorn on Linux hosts (e.g. Render / PythonAnywhere): `gunicorn --chdir Backend wsgi:app`.
 3. Store the SQLite database file, uploaded logos, and backups outside public static paths on persistent storage.
 4. Create the initial researcher account using `flask create-admin` (never use demo seed data for live research).
 5. Confirm all open decisions in [docs/PHASE0_DECISIONS.md](docs/PHASE0_DECISIONS.md) and obtain institutional ethics approval before live data collection.

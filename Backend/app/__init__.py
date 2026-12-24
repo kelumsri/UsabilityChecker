@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
@@ -14,6 +15,10 @@ from app.cli import register_cli
 from app.config import DevelopmentConfig, ProductionConfig, TestingConfig
 from app.extensions import APIError
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+FRONTEND_DIR = PROJECT_ROOT / "Frontend"
+
+load_dotenv(PROJECT_ROOT / ".env")
 load_dotenv()
 
 
@@ -27,10 +32,18 @@ def _config_from_env(config_name: str | None) -> type:
 
 
 def create_app(config_override: dict[str, Any] | type | None = None) -> Flask:
-    app = Flask(__name__, instance_relative_config=True)
+    app = Flask(
+        __name__,
+        template_folder=str(FRONTEND_DIR / "templates"),
+        static_folder=str(FRONTEND_DIR / "static"),
+        instance_path=str(PROJECT_ROOT / "instance"),
+        instance_relative_config=True,
+    )
 
     if config_override is None:
         app.config.from_object(_config_from_env(None))
+    elif isinstance(config_override, str):
+        app.config.from_object(_config_from_env(config_override))
     elif isinstance(config_override, dict):
         app.config.from_object(_config_from_env(config_override.get("FLASK_ENV")))
         app.config.update(config_override)
