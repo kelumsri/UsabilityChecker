@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Evaluate an App{% endblock %}
+{% block container_class %}container-narrow{% endblock %}
+
+{% block content %}
+<div class="page-header" style="margin-bottom:14px;">
+  <div>
+    <h1>Mobile Application Usability Survey</h1>
+    <p class="muted small">Anonymous evaluation · Estimated time: 8–10 minutes</p>
+  </div>
+  <span id="version-badge" class="badge badge-blue">Version 1.0</span>
+</div>
+
+<div class="progress-wrap">
+  <div class="progress-meta">
+    <span id="step-label">Step 1 of 7: Information &amp; Consent</span>
+    <span id="step-pct">0%</span>
+  </div>
+  <div class="progress-bar">
+    <div id="progress-fill" class="progress-fill" style="width: 14%;"></div>
+  </div>
+</div>
+
+<div id="survey-alert" class="alert alert-danger hidden" role="alert"></div>
+
+<div id="survey-loading" class="card">
+  <p class="muted">Loading questionnaire and available mobile applications...</p>
+</div>
+
+<form id="survey-form" class="card hidden" novalidate>
+  <!-- Step 0: Consent & Eligibility -->
+  <section data-step="0">
+    <h2>Participant Information &amp; Informed Consent</h2>
+    <p class="small">
+      You are invited to participate in a research study conducted as part of a BSc (Hons) final-year
+      project at <strong>Kingston University London</strong> (delivered through ESOFT Metro Campus).
+      The study examines how mobile application usability relates to user satisfaction and the
+      intention to keep using an application.
+    </p>
+    <ul class="small" style="padding-left:20px; margin-bottom:16px;">
+      <li>The questionnaire takes about <strong>8–10 minutes</strong> to complete.</li>
+      <li>Participation is voluntary, and you may stop at any time before submitting.</li>
+      <li>No names, email addresses, phone numbers, or device details are collected. Your responses are anonymous.</li>
+      <li>Because submissions are anonymous, an individual record cannot be identified for withdrawal after submission.</li>
+      <li>Data will be stored securely, used only for this research, and reported only in summary form.</li>
+      <li>You must be <strong>18 years of age or older</strong> to participate.</li>
+    </ul>
+
+    <label class="checkbox-row" for="consent-checkbox">
+      <input type="checkbox" id="consent-checkbox" required>
+      <span>
+        <strong>I have read the information above, I am 18 years or older, and I agree to take part in this study.</strong>
+      </span>
+    </label>
+    <div id="err-consent" class="form-error hidden"></div>
+  </section>
+
+  <!-- Step 1: Section A -->
+  <section data-step="1" class="hidden">
+    <h2>Section A: Background &amp; App Usage</h2>
+    <p class="muted small">Tell us briefly about yourself and the mobile application you are evaluating.</p>
+
+    <div class="form-group">
+      <label class="form-label" for="age-group">1. What is your age group? *</label>
+      <select id="age-group" required>
+        <option value="">Select your age group...</option>
+      </select>
+      <div id="err-age_group" class="form-error hidden"></div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="category-filter">2. Which type of mobile application are you evaluating? *</label>
+      <select id="category-filter" required>
+        <option value="">Select an app category...</option>
+      </select>
+      <div id="err-app_category" class="form-error hidden"></div>
+    </div>
+
+    <div class="form-group">
+      <span class="form-label">3. Which specific application are you evaluating? *</span>
+      <div id="app-list" class="app-card-grid"></div>
+      <div id="selected-app-pill" class="small muted" style="margin-top:8px;"></div>
+      <div id="err-app_id" class="form-error hidden"></div>
+    </div>
+
+    {% if allow_free_text_app %}
+    <div class="form-group">
+      <label class="form-label" for="app-name-other">Specific app note / alternate name (optional)</label>
+      <input type="text" id="app-name-other" maxlength="120" placeholder="Optional — only if clarifying an 'Other' app">
+    </div>
+    {% endif %}
+
+    <div class="grid grid-2">
+      <div class="form-group">
+        <label class="form-label" for="usage-duration">4. How long have you been using this application? *</label>
+        <select id="usage-duration" required>
+          <option value="">Select duration...</option>
+        </select>
+        <div id="err-usage_duration" class="form-error hidden"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="usage-frequency">5. How often do you use this application? *</label>
+        <select id="usage-frequency" required>
+          <option value="">Select frequency...</option>
+        </select>
+        <div id="err-usage_frequency" class="form-error hidden"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Step 2: Section B -->
+  <section data-step="2" class="hidden">
+    <h2>Section B: Ease of Use &amp; Navigation (Perceived Usability)</h2>
+    <p class="muted small">Indicate how much you agree with each statement about the application you selected (1 = Strongly Disagree, 5 = Strongly Agree).</p>
+    <div id="section-B-items"></div>
+  </section>
+
+  <!-- Step 3: Section C -->
+  <section data-step="3" class="hidden">
+    <h2>Section C: User Satisfaction</h2>
+    <p class="muted small">Please rate your overall satisfaction with the application (1 = Strongly Disagree, 5 = Strongly Agree).</p>
+    <div id="section-C-items"></div>
+  </section>
+
+  <!-- Step 4: Section D -->
+  <section data-step="4" class="hidden">
+    <h2>Section D: Continued Usage Intention</h2>
+    <p class="muted small">Please rate your intention to keep using this application (1 = Strongly Disagree, 5 = Strongly Agree).</p>
+    <div id="section-D-items"></div>
+  </section>
+
+  <!-- Step 5: Section E -->
+  <section data-step="5" class="hidden">
+    <h2>Section E: Open-Ended Feedback</h2>
+    <p class="muted small">Please share brief written feedback in your own words. Do not include personal information.</p>
+    <div id="section-E-items"></div>
+  </section>
+
+  <!-- Step 6: Review & Submit -->
+  <section data-step="6" class="hidden">
+    <h2>Review &amp; Submit</h2>
+    <p class="muted small">Please confirm your responses before submitting. Once submitted, anonymous responses cannot be retrieved or edited.</p>
+    <div id="review-summary"></div>
+  </section>
+
+  <div class="step-nav">
+    <button type="button" id="btn-prev" class="btn btn-outline hidden">Back</button>
+    <div style="margin-left:auto; display:flex; gap:10px;">
+      <button type="button" id="btn-next" class="btn btn-primary">Continue</button>
+      <button type="submit" id="btn-submit" class="btn btn-success hidden">Submit Evaluation</button>
+    </div>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/survey.js') }}"></script>
+{% endblock %}

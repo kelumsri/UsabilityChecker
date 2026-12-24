@@ -1,0 +1,375 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Researcher Dashboard{% endblock %}
+
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Usability Evaluation Dashboard</h1>
+    <p class="muted small">Aggregate descriptive scores, low-rating flags, and app comparisons (read-only indicators).</p>
+  </div>
+  <div class="flex">
+    <a id="export-summary-btn" href="/api/v1/admin/exports/summary.csv" class="btn btn-outline btn-sm">Export Summary CSV</a>
+    <a id="export-responses-btn" href="/api/v1/admin/exports/responses.csv" class="btn btn-primary btn-sm">Export Responses CSV</a>
+  </div>
+</div>
+
+<div class="card card-compact">
+  <div class="filter-bar">
+    <div class="form-group">
+      <label class="form-label" for="f-app">Application</label>
+      <select id="f-app"><option value="">All applications</option></select>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="f-from">From date</label>
+      <input type="date" id="f-from">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="f-to">To date</label>
+      <input type="date" id="f-to">
+    </div>
+    <div class="form-group" style="max-width:140px;">
+      <label class="form-label" for="f-threshold">Flag threshold</label>
+      <input type="number" id="f-threshold" step="0.1" min="1" max="5" value="{{ low_score_threshold }}">
+    </div>
+    <div class="flex">
+      <button type="button" id="btn-apply-filters" class="btn btn-primary btn-sm">Apply</button>
+      <button type="button" id="btn-reset-filters" class="btn btn-outline btn-sm">Reset</button>
+    </div>
+  </div>
+</div>
+
+<div id="dash-warning" class="alert alert-warning hidden"></div>
+<div id="dash-error" class="alert alert-danger hidden"></div>
+
+<div class="grid grid-4" style="margin-bottom:20px;">
+  <div class="card" style="margin:0;">
+    <div class="kpi-label">Total Responses (n)</div>
+    <div class="kpi-value" id="kpi-n">—</div>
+    <div class="kpi-sub" id="kpi-n-sub">Target: {{ target_sample_size }}</div>
+  </div>
+  <div class="card" style="margin:0;">
+    <div class="kpi-label">Overall Usability</div>
+    <div class="kpi-value" id="kpi-usability">—</div>
+    <div class="kpi-sub" id="kpi-usability-n">Q6–Q12 mean (1–5)</div>
+  </div>
+  <div class="card" style="margin:0;">
+    <div class="kpi-label">User Satisfaction</div>
+    <div class="kpi-value" id="kpi-satisfaction">—</div>
+    <div class="kpi-sub" id="kpi-satisfaction-n">Q13–Q16 mean (1–5)</div>
+  </div>
+  <div class="card" style="margin:0;">
+    <div class="kpi-label">Continued Intention</div>
+    <div class="kpi-value" id="kpi-ci">—</div>
+    <div class="kpi-sub" id="kpi-ci-n">Q17–Q19 mean (1–5)</div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h3>Usability Dimension Profile (Radar)</h3>
+    <p class="small muted">Mean score (1.00–5.00) across the seven single-item dimensions.</p>
+    <div class="chart-box"><canvas id="radarChart"></canvas></div>
+  </div>
+  <div class="card">
+    <h3>Dimension Mean Scores vs Threshold</h3>
+    <p class="small muted">Dimensions below the configured threshold are highlighted in amber.</p>
+    <div class="chart-box"><canvas id="barChart"></canvas></div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h3>Areas Flagged for Further Investigation</h3>
+    <p class="small muted">Neutral indicators based on ratings — <em>not</em> proof of causal design defects.</p>
+    <div id="low-dims-container"></div>
+  </div>
+  <div class="card">
+    <h3>Likert Rating Distribution (Q6–Q19)</h3>
+    <p class="small muted">Count of submitted ratings from 1 (Strongly Disagree) to 5 (Strongly Agree).</p>
+    <div class="chart-box" style="height:260px;"><canvas id="distChart"></canvas></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="page-header" style="margin-bottom:12px;">
+    <div>
+      <h3>Compare Applications</h3>
+      <p class="small muted" style="margin:0;">Select two or more apps evaluated with the same questionnaire version.</p>
+    </div>
+    <button type="button" id="btn-compare" class="btn btn-primary btn-sm">Compare Selected</button>
+  </div>
+  <div id="compare-checkboxes" class="flex" style="margin-bottom:14px;"></div>
+  <div id="compare-error" class="alert alert-danger hidden"></div>
+  <div id="compare-results" class="hidden">
+    <div class="chart-box" style="margin-bottom:16px;"><canvas id="compareChart"></canvas></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Application</th>
+            <th>Category</th>
+            <th class="num">n</th>
+            <th class="num">Usability</th>
+            <th class="num">Satisfaction</th>
+            <th class="num">Continued Intention</th>
+            <th>Version</th>
+          </tr>
+        </thead>
+        <tbody id="compare-table-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block admin_scripts %}
+<script>
+(function () {
+  const API = window.UsabilityAPI;
+  const esc = API.escapeHtml;
+  const fmt = API.formatNumber;
+  let radarChart, barChart, distChart, compareChart;
+  let appsLoaded = false;
+
+  function getFilters() {
+    return {
+      app_id: document.getElementById("f-app").value,
+      date_from: document.getElementById("f-from").value,
+      date_to: document.getElementById("f-to").value,
+      threshold: document.getElementById("f-threshold").value || "3.0",
+    };
+  }
+
+  function updateExportLinks(filters) {
+    const qs = API.buildQuery({
+      app_id: filters.app_id,
+      date_from: filters.date_from,
+      date_to: filters.date_to,
+    });
+    document.getElementById("export-summary-btn").href = `/api/v1/admin/exports/summary.csv${qs}`;
+    document.getElementById("export-responses-btn").href = `/api/v1/admin/exports/responses.csv${qs}`;
+  }
+
+  function renderRadar(dims) {
+    const labels = Object.values(dims).map((d) => d.label);
+    const values = Object.values(dims).map((d) => d.mean || 0);
+    const ctx = document.getElementById("radarChart");
+    if (radarChart) radarChart.destroy();
+    radarChart = new Chart(ctx, {
+      type: "radar",
+      data: {
+        labels,
+        datasets: [{
+          label: "Mean Score (1–5)",
+          data: values,
+          backgroundColor: "rgba(37, 99, 235, 0.18)",
+          borderColor: "#1b4373",
+          borderWidth: 2,
+          pointBackgroundColor: "#2563eb",
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { r: { min: 0, max: 5, ticks: { stepSize: 1 } } },
+      },
+    });
+  }
+
+  function renderBar(dims, threshold) {
+    const list = Object.values(dims);
+    const labels = list.map((d) => d.label);
+    const values = list.map((d) => d.mean || 0);
+    const colors = list.map((d) => (d.below_threshold ? "#d97706" : "#1b4373"));
+    const ctx = document.getElementById("barChart");
+    if (barChart) barChart.destroy();
+    barChart = new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels,
+        datasets: [
+          { label: "Mean Score", data: values, backgroundColor: colors, borderRadius: 5 },
+          {
+            label: `Threshold (${threshold.toFixed(1)})`,
+            data: labels.map(() => threshold),
+            type: "line",
+            borderColor: "#b91c1c",
+            borderDash: [6, 4],
+            pointRadius: 0,
+            fill: false,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { y: { min: 0, max: 5, ticks: { stepSize: 1 } } },
+      },
+    });
+  }
+
+  function renderDist(dist) {
+    const ctx = document.getElementById("distChart");
+    if (distChart) distChart.destroy();
+    distChart = new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: ["1 · Strongly Disagree", "2 · Disagree", "3 · Neutral", "4 · Agree", "5 · Strongly Agree"],
+        datasets: [{
+          label: "Responses",
+          data: [dist["1"] || 0, dist["2"] || 0, dist["3"] || 0, dist["4"] || 0, dist["5"] || 0],
+          backgroundColor: ["#dc2626", "#f59e0b", "#64748b", "#3b82f6", "#0f766e"],
+          borderRadius: 5,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+      },
+    });
+  }
+
+  function renderLowDimensions(items, threshold) {
+    const el = document.getElementById("low-dims-container");
+    if (!items.length) {
+      el.innerHTML = `<div class="alert alert-success" style="margin:0;">No dimensions are below the ${threshold.toFixed(2)} threshold for the current filter.</div>`;
+      return;
+    }
+    el.innerHTML = items.map((item) => `
+      <div class="alert alert-warning" style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+        <div>
+          <strong>${esc(item.dimension)}</strong>
+          <div class="small">${esc(item.message)}</div>
+        </div>
+        <div style="text-align:right; white-space:nowrap;">
+          <span class="badge badge-low">${fmt(item.mean)} / 5.00</span>
+          <div class="small muted">n=${item.n}</div>
+        </div>
+      </div>`).join("");
+  }
+
+  function populateAppControls(apps) {
+    if (appsLoaded) return;
+    appsLoaded = true;
+    const sel = document.getElementById("f-app");
+    sel.innerHTML = `<option value="">All applications</option>` +
+      apps.map((a) => `<option value="${a.app_id}">${esc(a.name)} (n=${a.response_count})${a.is_active ? "" : " [inactive]"}</option>`).join("");
+
+    const box = document.getElementById("compare-checkboxes");
+    if (!apps.length) {
+      box.innerHTML = `<span class="muted small">No applications available yet.</span>`;
+      return;
+    }
+    box.innerHTML = apps.map((a) => `
+      <label class="checkbox-row" style="padding:7px 12px; font-size:0.86rem;">
+        <input type="checkbox" class="cmp-check" value="${a.app_id}" style="margin-top:2px;">
+        <span>${esc(a.name)} <span class="muted">(n=${a.response_count})</span></span>
+      </label>`).join("");
+  }
+
+  async function loadOverview() {
+    API.showBanner("dash-error", "");
+    const filters = getFilters();
+    updateExportLinks(filters);
+    try {
+      const res = await API.request("/api/v1/admin/analytics/overview" + API.buildQuery(filters));
+      const d = res.data;
+      populateAppControls(d.apps || []);
+
+      document.getElementById("kpi-n").textContent = d.total_responses;
+      document.getElementById("kpi-n-sub").textContent = `Target: ${d.target_sample_size} · ${d.active_apps}/${d.total_apps} active apps`;
+      document.getElementById("kpi-usability").textContent = fmt(d.scores.overall_usability.mean);
+      document.getElementById("kpi-usability-n").textContent = `Q6–Q12 mean (n=${d.scores.overall_usability.n})`;
+      document.getElementById("kpi-satisfaction").textContent = fmt(d.scores.satisfaction.mean);
+      document.getElementById("kpi-satisfaction-n").textContent = `Q13–Q16 mean (n=${d.scores.satisfaction.n})`;
+      document.getElementById("kpi-ci").textContent = fmt(d.scores.continued_usage_intention.mean);
+      document.getElementById("kpi-ci-n").textContent = `Q17–Q19 mean (n=${d.scores.continued_usage_intention.n})`;
+
+      API.showBanner("dash-warning", d.sample_size_warning || "", "warning");
+      renderRadar(d.scores.dimensions);
+      renderBar(d.scores.dimensions, Number(d.threshold));
+      renderDist(d.rating_distribution);
+      renderLowDimensions(d.low_dimensions || [], Number(d.threshold));
+    } catch (err) {
+      API.showBanner("dash-error", "Failed to load dashboard: " + err.message, "danger");
+    }
+  }
+
+  async function runCompare() {
+    API.showBanner("compare-error", "");
+    const ids = Array.from(document.querySelectorAll(".cmp-check:checked")).map((c) => c.value);
+    if (ids.length < 2) {
+      API.showBanner("compare-error", "Please select at least two applications to compare.", "warning");
+      return;
+    }
+    const f = getFilters();
+    const qs = API.buildQuery({
+      app_ids: ids.join(","),
+      date_from: f.date_from,
+      date_to: f.date_to,
+      threshold: f.threshold,
+    });
+    try {
+      const res = await API.request("/api/v1/admin/analytics/compare" + qs);
+      const apps = res.data.apps;
+      document.getElementById("compare-results").classList.remove("hidden");
+
+      const tbody = document.getElementById("compare-table-body");
+      tbody.innerHTML = apps.map((a) => `
+        <tr>
+          <td><strong>${esc(a.name)}</strong> ${a.small_sample_warning ? '<span class="badge badge-low">Small n</span>' : ""}</td>
+          <td>${esc(a.category)}</td>
+          <td class="num">${a.response_count}</td>
+          <td class="num">${fmt(a.overall_usability.mean)}</td>
+          <td class="num">${fmt(a.satisfaction.mean)}</td>
+          <td class="num">${fmt(a.continued_usage_intention.mean)}</td>
+          <td>${esc((a.questionnaire_versions || []).join(", ") || "—")}</td>
+        </tr>`).join("");
+
+      const palette = ["#1b4373", "#2563eb", "#0f766e", "#d97706", "#7c3aed", "#dc2626"];
+      const dimLabels = apps.length ? Object.values(apps[0].dimensions).map((d) => d.label) : [];
+      const ctx = document.getElementById("compareChart");
+      if (compareChart) compareChart.destroy();
+      compareChart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: dimLabels,
+          datasets: apps.map((a, idx) => ({
+            label: `${a.name} (n=${a.response_count})`,
+            data: Object.values(a.dimensions).map((d) => d.mean || 0),
+            backgroundColor: palette[idx % palette.length],
+            borderRadius: 4,
+          })),
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { min: 0, max: 5, ticks: { stepSize: 1 } } },
+        },
+      });
+    } catch (err) {
+      document.getElementById("compare-results").classList.add("hidden");
+      API.showBanner("compare-error", err.message, "danger");
+    }
+  }
+
+  document.getElementById("btn-apply-filters").addEventListener("click", loadOverview);
+  document.getElementById("btn-reset-filters").addEventListener("click", () => {
+    document.getElementById("f-app").value = "";
+    document.getElementById("f-from").value = "";
+    document.getElementById("f-to").value = "";
+    document.getElementById("f-threshold").value = "{{ low_score_threshold }}";
+    loadOverview();
+  });
+  document.getElementById("btn-compare").addEventListener("click", runCompare);
+
+  loadOverview();
+})();
+</script>
+{% endblock %}

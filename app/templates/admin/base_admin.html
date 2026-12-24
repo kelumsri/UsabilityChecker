@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block nav_links %}
+<a href="{{ url_for('pages.researcher_dashboard') }}" class="nav-link {% if request.endpoint == 'pages.researcher_dashboard' %}active{% endif %}">Dashboard</a>
+<a href="{{ url_for('pages.researcher_apps') }}" class="nav-link {% if request.endpoint == 'pages.researcher_apps' %}active{% endif %}">Applications</a>
+<a href="{{ url_for('pages.researcher_responses') }}" class="nav-link {% if request.endpoint == 'pages.researcher_responses' %}active{% endif %}">Responses &amp; Feedback</a>
+<a href="{{ url_for('pages.researcher_analysis') }}" class="nav-link {% if request.endpoint == 'pages.researcher_analysis' %}active{% endif %}">Analysis &amp; Exports</a>
+<a href="{{ url_for('pages.evaluate') }}" class="nav-link" target="_blank" rel="noopener">Survey ↗</a>
+<span class="nav-user">{{ researcher.username }}</span>
+<button type="button" id="btn-logout" class="btn btn-outline-light btn-sm" style="margin-left:6px;">Log out</button>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const logoutBtn = document.getElementById("btn-logout");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async function () {
+      try {
+        await window.UsabilityAPI.request("/api/v1/auth/logout", { method: "POST" });
+      } finally {
+        window.location.href = "/researcher/login";
+      }
+    });
+  }
+</script>
+{% block admin_scripts %}{% endblock %}
+{% endblock %}

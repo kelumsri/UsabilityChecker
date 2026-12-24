@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Researcher Login{% endblock %}
+{% block container_class %}container-narrow{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:440px; margin:40px auto;">
+  <h1 style="font-size:1.45rem;">Researcher Sign In</h1>
+  <p class="muted small">Access the analytics dashboard, app catalogue, responses, and exports.</p>
+
+  <div id="login-alert" class="alert alert-danger hidden" role="alert"></div>
+
+  <form id="login-form" novalidate>
+    <div class="form-group">
+      <label class="form-label" for="username">Username</label>
+      <input type="text" id="username" autocomplete="username" required autofocus>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="password">Password</label>
+      <input type="password" id="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" id="login-btn" class="btn btn-primary" style="width:100%;">Sign In</button>
+  </form>
+  <p class="small muted" style="margin-top:16px; margin-bottom:0; text-align:center;">
+    Researcher accounts are provisioned via CLI. Public registration is disabled.
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById("login-form").addEventListener("submit", async function (evt) {
+    evt.preventDefault();
+    const API = window.UsabilityAPI;
+    const btn = document.getElementById("login-btn");
+    API.showBanner("login-alert", "");
+    btn.disabled = true;
+    btn.textContent = "Signing in...";
+    try {
+      await API.request("/api/v1/auth/login", {
+        method: "POST",
+        body: {
+          username: document.getElementById("username").value.trim(),
+          password: document.getElementById("password").value,
+        },
+      });
+      window.location.href = "/researcher/dashboard";
+    } catch (err) {
+      API.showBanner("login-alert", err.message || "Invalid username or password.", "danger");
+      btn.disabled = false;
+      btn.textContent = "Sign In";
+    }
+  });
+</script>
+{% endblock %}

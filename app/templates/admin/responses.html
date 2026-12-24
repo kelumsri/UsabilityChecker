@@ -1,0 +1,324 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Responses &amp; Feedback{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Anonymous Responses &amp; Open Feedback</h1>
+    <p class="muted small">Inspect submissions (no PII stored) and assign thematic codes to open-ended feedback (Q20–Q22).</p>
+  </div>
+  <a href="/api/v1/admin/exports/responses.csv" class="btn btn-primary btn-sm">Export Responses CSV</a>
+</div>
+
+<div class="tabs">
+  <button type="button" class="tab-btn active" data-tab="responses">Submitted Responses</button>
+  <button type="button" class="tab-btn" data-tab="feedback">Open-Ended Feedback &amp; Thematic Coding</button>
+</div>
+
+<div id="rf-alert" class="alert hidden"></div>
+
+<!-- Responses Tab -->
+<div id="tab-responses">
+  <div class="card card-compact">
+    <div class="filter-bar">
+      <div class="form-group">
+        <label class="form-label" for="r-app">Application</label>
+        <select id="r-app"><option value="">All applications</option></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="r-from">From</label>
+        <input type="date" id="r-from">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="r-to">To</label>
+        <input type="date" id="r-to">
+      </div>
+      <button type="button" id="btn-r-filter" class="btn btn-primary btn-sm">Filter</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Submitted</th>
+            <th>Application</th>
+            <th>Age Group</th>
+            <th class="num">Usability</th>
+            <th class="num">Satisfaction</th>
+            <th class="num">CI</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="resp-tbody"><tr><td colspan="8" class="muted">Loading...</td></tr></tbody>
+      </table>
+    </div>
+    <div class="pagination">
+      <span id="resp-meta"></span>
+      <div class="flex">
+        <button type="button" id="resp-prev" class="btn btn-outline btn-sm">Prev</button>
+        <button type="button" id="resp-next" class="btn btn-outline btn-sm">Next</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Feedback Tab -->
+<div id="tab-feedback" class="hidden">
+  <div class="card card-compact">
+    <div class="filter-bar">
+      <div class="form-group">
+        <label class="form-label" for="fb-app">Application</label>
+        <select id="fb-app"><option value="">All applications</option></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="fb-question">Question</label>
+        <select id="fb-question">
+          <option value="">All (Q20–Q22)</option>
+          <option value="20">Q20: Biggest difficulty</option>
+          <option value="21">Q21: Feature to improve first</option>
+          <option value="22">Q22: Additional comment</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="fb-theme">Theme filter</label>
+        <select id="fb-theme">
+          <option value="">All themes</option>
+          <option value="uncoded">Uncoded only</option>
+        </select>
+      </div>
+      <button type="button" id="btn-fb-filter" class="btn btn-primary btn-sm">Filter</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>App / Question</th>
+            <th>Feedback Text</th>
+            <th style="min-width:210px;">Researcher Theme</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="fb-tbody"><tr><td colspan="4" class="muted">Loading...</td></tr></tbody>
+      </table>
+    </div>
+    <div class="pagination">
+      <span id="fb-meta"></span>
+      <div class="flex">
+        <button type="button" id="fb-prev" class="btn btn-outline btn-sm">Prev</button>
+        <button type="button" id="fb-next" class="btn btn-outline btn-sm">Next</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Detail Modal -->
+<div id="detail-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 style="margin:0;">Anonymous Response Detail</h2>
+      <button type="button" id="detail-close" class="btn btn-outline btn-sm">Close</button>
+    </div>
+    <div id="detail-body"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block admin_scripts %}
+<script>
+(function () {
+  const API = window.UsabilityAPI;
+  const esc = API.escapeHtml;
+  const fmt = API.formatNumber;
+  let rPage = 1, rPages = 1;
+  let fPage = 1, fPages = 1;
+  let themes = [];
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const t = btn.dataset.tab;
+      document.getElementById("tab-responses").classList.toggle("hidden", t !== "responses");
+      document.getElementById("tab-feedback").classList.toggle("hidden", t !== "feedback");
+    });
+  });
+
+  async function initFilters() {
+    const [cfgRes, appsRes] = await Promise.all([
+      API.request("/api/v1/public/config"),
+      API.request("/api/v1/admin/apps?per_page=100"),
+    ]);
+    themes = cfgRes.data.suggested_themes || [];
+    const apps = appsRes.data || [];
+    const appOpts = `<option value="">All applications</option>` +
+      apps.map((a) => `<option value="${a.app_id}">${esc(a.name)}</option>`).join("");
+    document.getElementById("r-app").innerHTML = appOpts;
+    document.getElementById("fb-app").innerHTML = appOpts;
+
+    const themeSel = document.getElementById("fb-theme");
+    themes.forEach((th) => {
+      const o = document.createElement("option");
+      o.value = th;
+      o.textContent = th;
+      themeSel.appendChild(o);
+    });
+  }
+
+  async function loadResponses() {
+    const qs = API.buildQuery({
+      page: rPage,
+      per_page: 20,
+      app_id: document.getElementById("r-app").value,
+      date_from: document.getElementById("r-from").value,
+      date_to: document.getElementById("r-to").value,
+    });
+    const res = await API.request("/api/v1/admin/responses" + qs);
+    const items = res.data || [];
+    rPages = res.pagination.pages;
+    document.getElementById("resp-meta").textContent = `Page ${res.pagination.page} of ${rPages} (${res.pagination.total} responses)`;
+    document.getElementById("resp-prev").disabled = rPage <= 1;
+    document.getElementById("resp-next").disabled = rPage >= rPages;
+
+    const tbody = document.getElementById("resp-tbody");
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="muted">No responses match the selected filter.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items.map((r) => `
+      <tr>
+        <td>#${r.response_id}</td>
+        <td class="small">${esc(API.formatDate(r.submitted_at))}</td>
+        <td><strong>${esc(r.app_name)}</strong><div class="small muted">${esc(r.app_category)}</div></td>
+        <td>${esc(r.age_group)}</td>
+        <td class="num">${fmt(r.scores.overall_usability)}</td>
+        <td class="num">${fmt(r.scores.satisfaction)}</td>
+        <td class="num">${fmt(r.scores.continued_usage_intention)}</td>
+        <td><button type="button" class="btn btn-outline btn-sm btn-view" data-id="${r.response_id}">View</button></td>
+      </tr>`).join("");
+
+    tbody.querySelectorAll(".btn-view").forEach((b) => {
+      b.addEventListener("click", () => viewDetail(Number(b.dataset.id)));
+    });
+  }
+
+  async function viewDetail(id) {
+    const res = await API.request(`/api/v1/admin/responses/${id}`);
+    const d = res.data;
+    document.getElementById("detail-body").innerHTML = `
+      <div class="grid grid-3 small" style="margin-bottom:14px;">
+        <div><strong>Response ID:</strong> #${d.response_id}</div>
+        <div><strong>App:</strong> ${esc(d.app_name)}</div>
+        <div><strong>Version:</strong> ${esc(d.questionnaire_version)}</div>
+        <div><strong>Age group:</strong> ${esc(d.age_group)}</div>
+        <div><strong>Duration:</strong> ${esc(d.usage_duration)}</div>
+        <div><strong>Frequency:</strong> ${esc(d.usage_frequency)}</div>
+      </div>
+      <div class="grid grid-3" style="margin-bottom:16px;">
+        <div class="card card-compact" style="margin:0; text-align:center;">
+          <div class="kpi-label">Usability</div><strong style="font-size:1.3rem;">${fmt(d.scores.overall_usability)}</strong>
+        </div>
+        <div class="card card-compact" style="margin:0; text-align:center;">
+          <div class="kpi-label">Satisfaction</div><strong style="font-size:1.3rem;">${fmt(d.scores.satisfaction)}</strong>
+        </div>
+        <div class="card card-compact" style="margin:0; text-align:center;">
+          <div class="kpi-label">Continued Int.</div><strong style="font-size:1.3rem;">${fmt(d.scores.continued_intention)}</strong>
+        </div>
+      </div>
+      <h3>Likert Ratings (Q6–Q19)</h3>
+      <div class="table-wrap" style="margin-bottom:16px;">
+        <table>
+          <thead><tr><th>Item</th><th>Statement</th><th class="num">Rating</th></tr></thead>
+          <tbody>
+            ${d.answers.map((a) => `<tr><td>Q${a.question_id}${a.dimension ? `<div class="small muted">${esc(a.dimension)}</div>` : ""}</td><td class="small">${esc(a.text)}</td><td class="num"><strong>${a.value}</strong>/5</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      <h3>Open-Ended Feedback</h3>
+      ${d.feedback.length ? d.feedback.map((f) => `
+        <div class="card card-compact" style="background:var(--surface-muted); box-shadow:none; margin-bottom:10px;">
+          <div class="small muted"><strong>Q${f.question_id}:</strong> ${esc(f.question_text)}</div>
+          <div style="margin-top:4px;">${esc(f.text)}</div>
+          ${f.theme ? `<div style="margin-top:6px;"><span class="badge badge-blue">Theme: ${esc(f.theme)}</span></div>` : ""}
+        </div>`).join("") : `<p class="muted small">No written feedback provided.</p>`}`;
+    document.getElementById("detail-modal").classList.add("open");
+  }
+
+  async function loadFeedback() {
+    const qs = API.buildQuery({
+      page: fPage,
+      per_page: 20,
+      app_id: document.getElementById("fb-app").value,
+      question_id: document.getElementById("fb-question").value,
+      theme: document.getElementById("fb-theme").value,
+    });
+    const res = await API.request("/api/v1/admin/feedback" + qs);
+    const items = res.data || [];
+    fPages = res.pagination.pages;
+    document.getElementById("fb-meta").textContent = `Page ${res.pagination.page} of ${fPages} (${res.pagination.total} feedback entries)`;
+    document.getElementById("fb-prev").disabled = fPage <= 1;
+    document.getElementById("fb-next").disabled = fPage >= fPages;
+
+    const tbody = document.getElementById("fb-tbody");
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="4" class="muted">No feedback entries match the selected filter.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items.map((f) => {
+      const options = [`<option value="">Uncoded</option>`]
+        .concat(themes.map((th) => `<option value="${esc(th)}" ${f.theme === th ? "selected" : ""}>${esc(th)}</option>`));
+      if (f.theme && !themes.includes(f.theme)) {
+        options.push(`<option value="${esc(f.theme)}" selected>${esc(f.theme)}</option>`);
+      }
+      return `
+        <tr>
+          <td class="small"><strong>${esc(f.app_name)}</strong><div class="muted">Q${f.question_id} · ${esc(API.formatDate(f.submitted_at))}</div></td>
+          <td>${esc(f.text)}</td>
+          <td>
+            <select id="theme-sel-${f.feedback_id}" style="padding:6px 8px; font-size:0.86rem;">
+              ${options.join("")}
+            </select>
+          </td>
+          <td><button type="button" class="btn btn-primary btn-sm btn-save-theme" data-id="${f.feedback_id}">Save</button></td>
+        </tr>`;
+    }).join("");
+
+    tbody.querySelectorAll(".btn-save-theme").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const fid = Number(b.dataset.id);
+        const theme = document.getElementById(`theme-sel-${fid}`).value || null;
+        try {
+          await API.request(`/api/v1/admin/feedback/${fid}/theme`, {
+            method: "PATCH",
+            body: { theme },
+          });
+          API.showBanner("rf-alert", `Updated theme for feedback #${fid}.`, "success");
+        } catch (err) {
+          API.showBanner("rf-alert", err.message, "danger");
+        }
+      });
+    });
+  }
+
+  document.getElementById("btn-r-filter").addEventListener("click", () => { rPage = 1; loadResponses(); });
+  document.getElementById("resp-prev").addEventListener("click", () => { if (rPage > 1) { rPage--; loadResponses(); } });
+  document.getElementById("resp-next").addEventListener("click", () => { if (rPage < rPages) { rPage++; loadResponses(); } });
+  document.getElementById("btn-fb-filter").addEventListener("click", () => { fPage = 1; loadFeedback(); });
+  document.getElementById("fb-prev").addEventListener("click", () => { if (fPage > 1) { fPage--; loadFeedback(); } });
+  document.getElementById("fb-next").addEventListener("click", () => { if (fPage < fPages) { fPage++; loadFeedback(); } });
+  document.getElementById("detail-close").addEventListener("click", () => {
+    document.getElementById("detail-modal").classList.remove("open");
+  });
+
+  initFilters().then(() => {
+    loadResponses();
+    loadFeedback();
+  });
+})();
+</script>
+{% endblock %}

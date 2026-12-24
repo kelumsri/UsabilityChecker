@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Evaluate Mobile Application Usability</h1>
+  <p>
+    Welcome to <strong>UsabilityCheck</strong>, a research web application studying how mobile app
+    usability relates to user satisfaction and continued usage intention. Share your anonymous
+    experience with a mobile app you currently use — it takes about <strong>8–10 minutes</strong>.
+  </p>
+  <div class="hero-actions">
+    <a href="{{ url_for('pages.evaluate') }}" class="btn btn-light btn-lg">Start Evaluation</a>
+    <a href="{{ url_for('pages.researcher_login') }}" class="btn btn-outline-light btn-lg">Researcher Portal</a>
+  </div>
+</section>
+
+<div class="grid grid-3">
+  <div class="card">
+    <h3>1. Anonymous &amp; Voluntary</h3>
+    <p class="muted small">
+      No names, email addresses, phone numbers, or device identifiers are collected. Participation
+      is open to adults aged <strong>18 and above</strong>, and you may stop at any time before submitting.
+    </p>
+  </div>
+  <div class="card">
+    <h3>2. Seven Usability Dimensions</h3>
+    <p class="muted small">
+      Rate learnability, navigation, findability, clarity, efficiency, consistency, and error
+      recovery, followed by satisfaction, continued usage intention, and short open-ended feedback.
+    </p>
+  </div>
+  <div class="card">
+    <h3>3. Structured Research Analytics</h3>
+    <p class="muted small">
+      Authorised researchers can manage evaluated apps, inspect dimension-level scores, compare
+      compatible surveys, review feedback themes, and run statistical exports.
+    </p>
+  </div>
+</div>
+
+<div class="card">
+  <h2>What the Study Covers</h2>
+  <div class="grid grid-2" style="margin-top:12px;">
+    <div>
+      <p class="small"><strong>Questionnaire structure (22 items, 5 sections):</strong></p>
+      <ul class="small muted" style="margin:6px 0 0; padding-left:18px;">
+        <li><strong>Section A (Q1–Q5):</strong> Age group, app category, selected app, usage duration &amp; frequency</li>
+        <li><strong>Section B (Q6–Q12):</strong> Perceived usability across 7 dimensions (1–5 Likert scale)</li>
+        <li><strong>Section C (Q13–Q16):</strong> User satisfaction (1–5 Likert scale)</li>
+        <li><strong>Section D (Q17–Q19):</strong> Continued usage intention (1–5 Likert scale)</li>
+        <li><strong>Section E (Q20–Q22):</strong> Open-ended difficulties, improvements &amp; optional comments</li>
+      </ul>
+    </div>
+    <div>
+      <p class="small"><strong>Privacy &amp; Data Protection:</strong></p>
+      <p class="small muted">
+        Responses are processed in accordance with institutional research ethics procedures and
+        the principles of Sri Lanka’s Personal Data Protection Act No. 9 of 2022. Results are
+        reported only in aggregate form.
+      </p>
+      <div id="availability-note" class="small"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (async function () {
+    const note = document.getElementById("availability-note");
+    try {
+      const res = await window.UsabilityAPI.request("/api/v1/public/config");
+      const cfg = res.data;
+      if (cfg.survey_available) {
+        note.innerHTML = `<span class="badge badge-active">Survey Open</span> <span class="muted">· ${cfg.active_app_count} active app(s) available · Questionnaire v${window.UsabilityAPI.escapeHtml(cfg.questionnaire_version)}</span>`;
+      } else {
+        note.innerHTML = `<span class="badge badge-low">No active apps yet</span> <span class="muted">· Please ask the researcher to add applications.</span>`;
+      }
+    } catch (_) {
+      note.textContent = "";
+    }
+  })();
+</script>
+{% endblock %}

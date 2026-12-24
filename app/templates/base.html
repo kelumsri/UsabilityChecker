@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if csrf_token %}
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  {% endif %}
+  <title>{% block title %}UsabilityCheck{% endblock %} — Mobile App Usability Evaluation</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block head_extra %}{% endblock %}
+</head>
+<body>
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a href="{{ url_for('pages.home') }}" class="brand">
+        <span class="brand-mark">U</span>
+        <span>UsabilityCheck</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        {% block nav_links %}
+        <a href="{{ url_for('pages.home') }}" class="nav-link {% if request.endpoint == 'pages.home' %}active{% endif %}">Home</a>
+        <a href="{{ url_for('pages.evaluate') }}" class="nav-link {% if request.endpoint == 'pages.evaluate' %}active{% endif %}">Start Evaluation</a>
+        <a href="{{ url_for('pages.researcher_login') }}" class="nav-link">Researcher Login</a>
+        {% endblock %}
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="container {% block container_class %}{% endblock %}">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <span><strong>UsabilityCheck</strong> — Anonymous Mobile Application Usability Evaluation System</span>
+      <span>BSc (Hons) Research Project · Kingston University London (ESOFT Metro Campus)</span>
+    </div>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/api.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

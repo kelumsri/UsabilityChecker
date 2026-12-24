@@ -1,0 +1,264 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Statistical Analysis &amp; Exports{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Statistical Analysis &amp; Research Exports</h1>
+    <p class="muted small">Descriptive statistics, Cronbach’s α reliability, Pearson/Spearman correlations, OLS regressions (H1, RQ4, H2), and thematic summaries.</p>
+  </div>
+  <div class="flex">
+    <a id="dl-responses" href="/api/v1/admin/exports/responses.csv" class="btn btn-outline btn-sm">Responses CSV</a>
+    <a id="dl-summary" href="/api/v1/admin/exports/summary.csv" class="btn btn-outline btn-sm">Summary CSV</a>
+    <a id="dl-analysis" href="/api/v1/admin/exports/analysis.csv" class="btn btn-primary btn-sm">Analysis CSV</a>
+  </div>
+</div>
+
+<div class="card card-compact">
+  <div class="filter-bar">
+    <div class="form-group">
+      <label class="form-label" for="a-app">Application</label>
+      <select id="a-app"><option value="">All applications</option></select>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="a-from">From date</label>
+      <input type="date" id="a-from">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="a-to">To date</label>
+      <input type="date" id="a-to">
+    </div>
+    <div class="form-group" style="max-width:160px;">
+      <label class="form-label" for="a-corr-method">Correlation</label>
+      <select id="a-corr-method">
+        <option value="pearson">Pearson r</option>
+        <option value="spearman">Spearman rho</option>
+      </select>
+    </div>
+    <button type="button" id="btn-run-all" class="btn btn-primary btn-sm">Run Full Analysis</button>
+  </div>
+</div>
+
+<div id="an-warning" class="alert alert-warning hidden"></div>
+<div id="an-error" class="alert alert-danger hidden"></div>
+
+<div class="card">
+  <h2>1. Descriptive Statistics</h2>
+  <p class="small muted">Valid sample size (n), missing count, mean, SD, median, minimum, and maximum.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Variable</th>
+          <th class="num">n</th>
+          <th class="num">Missing</th>
+          <th class="num">Mean</th>
+          <th class="num">SD</th>
+          <th class="num">Median</th>
+          <th class="num">Min</th>
+          <th class="num">Max</th>
+        </tr>
+      </thead>
+      <tbody id="desc-tbody"><tr><td colspan="8" class="muted">Click "Run Full Analysis" or wait for load...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h2>2. Internal Consistency — Cronbach’s Alpha (α)</h2>
+  <div class="alert alert-info small">
+    Per SRS §8.5, Cronbach’s α is computed <strong>only</strong> for multi-item constructs (Satisfaction Q13–Q16 and Continued Usage Intention Q17–Q19). Single-item usability dimensions (Q6–Q12) are excluded.
+  </div>
+  <div id="rel-container" class="grid grid-2"></div>
+</div>
+
+<div class="card">
+  <h2>3. Correlation Analysis (RQ1, H1, H2, RQ4)</h2>
+  <p class="small muted">Associations do not prove causality. Includes 95% Fisher-z confidence intervals.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Relationship</th>
+          <th class="num">n</th>
+          <th class="num">r / rho</th>
+          <th class="num">p-value</th>
+          <th class="num">95% CI</th>
+          <th>Method</th>
+        </tr>
+      </thead>
+      <tbody id="corr-tbody"><tr><td colspan="6" class="muted">Waiting...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h2>4. Linear Regression Models (H1, RQ4, H2)</h2>
+  <p class="small muted">Regression coefficients indicate statistical association, not causation. VIF &gt; 5 suggests multicollinearity caution.</p>
+  <div id="reg-container"></div>
+</div>
+
+<div class="card">
+  <h2>5. Thematic Feedback Summary (Q20–Q22)</h2>
+  <p class="small muted">Frequency of researcher-coded themes. Uncoded entries are shown separately.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Question</th>
+          <th>Theme</th>
+          <th class="num">Count</th>
+          <th class="num">% of Coded</th>
+        </tr>
+      </thead>
+      <tbody id="theme-tbody"><tr><td colspan="4" class="muted">Waiting...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block admin_scripts %}
+<script>
+(function () {
+  const API = window.UsabilityAPI;
+  const esc = API.escapeHtml;
+  const fmt = API.formatNumber;
+
+  function getPayload() {
+    return {
+      app_id: document.getElementById("a-app").value || null,
+      date_from: document.getElementById("a-from").value || null,
+      date_to: document.getElementById("a-to").value || null,
+    };
+  }
+
+  function updateLinks(p) {
+    const qs = API.buildQuery({ app_id: p.app_id, date_from: p.date_from, date_to: p.date_to });
+    document.getElementById("dl-responses").href = `/api/v1/admin/exports/responses.csv${qs}`;
+    document.getElementById("dl-summary").href = `/api/v1/admin/exports/summary.csv${qs}`;
+    document.getElementById("dl-analysis").href = `/api/v1/admin/exports/analysis.csv${qs}`;
+  }
+
+  async function loadApps() {
+    const res = await API.request("/api/v1/admin/apps?per_page=100");
+    document.getElementById("a-app").innerHTML =
+      `<option value="">All applications</option>` +
+      (res.data || []).map((a) => `<option value="${a.app_id}">${esc(a.name)} (n=${a.response_count})</option>`).join("");
+  }
+
+  async function runAll() {
+    API.showBanner("an-error", "");
+    const payload = getPayload();
+    const method = document.getElementById("a-corr-method").value;
+    updateLinks(payload);
+
+    try {
+      const qs = API.buildQuery({ app_id: payload.app_id, date_from: payload.date_from, date_to: payload.date_to });
+      const [descRes, relRes, corrRes, regRes, themeRes] = await Promise.all([
+        API.request("/api/v1/admin/analysis/descriptive", { method: "POST", body: payload }),
+        API.request("/api/v1/admin/analysis/reliability", { method: "POST", body: payload }),
+        API.request("/api/v1/admin/analysis/correlation", { method: "POST", body: { ...payload, method } }),
+        API.request("/api/v1/admin/analysis/regression", { method: "POST", body: payload }),
+        API.request("/api/v1/admin/analysis/feedback-themes" + qs),
+      ]);
+
+      API.showBanner("an-warning", descRes.data.warning || "", "warning");
+
+      // 1. Descriptive
+      document.getElementById("desc-tbody").innerHTML = descRes.data.numeric_summary.map((s) => `
+        <tr>
+          <td><strong>${esc(s.label)}</strong></td>
+          <td class="num">${s.n}</td>
+          <td class="num">${s.missing_n}</td>
+          <td class="num">${fmt(s.mean)}</td>
+          <td class="num">${fmt(s.sd)}</td>
+          <td class="num">${fmt(s.median)}</td>
+          <td class="num">${fmt(s.min)}</td>
+          <td class="num">${fmt(s.max)}</td>
+        </tr>`).join("");
+
+      // 2. Reliability
+      document.getElementById("rel-container").innerHTML = relRes.data.constructs.map((c) => `
+        <div class="card card-compact" style="margin:0; background:var(--surface-muted); box-shadow:none;">
+          <div class="kpi-label">${esc(c.label)} (${c.k} items, n=${c.n})</div>
+          <div class="kpi-value">${fmt(c.cronbach_alpha, 3)}</div>
+          <div class="small muted" style="margin-top:6px;">${esc(c.interpretation_note)}</div>
+        </div>`).join("");
+
+      // 3. Correlations
+      const corrRows = [
+        corrRes.data.overall_usability_vs_satisfaction,
+        corrRes.data.satisfaction_vs_continued_intention,
+        ...corrRes.data.dimension_vs_satisfaction,
+      ];
+      document.getElementById("corr-tbody").innerHTML = corrRows.map((c) => `
+        <tr>
+          <td><strong>${esc(c.variable_x)}</strong> ↔ ${esc(c.variable_y)}</td>
+          <td class="num">${c.n}</td>
+          <td class="num"><strong>${fmt(c.r, 3)}</strong></td>
+          <td class="num">${c.p_value !== null ? (c.p_value < 0.001 ? "&lt; 0.001" : fmt(c.p_value, 4)) : "—"}</td>
+          <td class="num">${c.ci_lower !== null ? `[${fmt(c.ci_lower, 3)}, ${fmt(c.ci_upper, 3)}]` : "—"}</td>
+          <td>${esc(c.method)}</td>
+        </tr>`).join("");
+
+      // 4. Regressions
+      document.getElementById("reg-container").innerHTML = regRes.data.models.map((m) => {
+        if (m.error) {
+          return `<div class="alert alert-warning"><strong>${esc(m.title)}</strong>: ${esc(m.error)}</div>`;
+        }
+        const rows = Object.keys(m.coefficients).map((term) => {
+          const ci = m.confidence_intervals[term];
+          const vif = m.diagnostics.vif && m.diagnostics.vif[term] !== undefined ? fmt(m.diagnostics.vif[term], 2) : "—";
+          return `
+            <tr>
+              <td><strong>${esc(term)}</strong></td>
+              <td class="num">${fmt(m.coefficients[term], 4)}</td>
+              <td class="num">${fmt(m.standard_errors[term], 4)}</td>
+              <td class="num">${fmt(m.t_statistics[term], 3)}</td>
+              <td class="num">${m.p_values[term] !== null ? (m.p_values[term] < 0.001 ? "&lt; 0.001" : fmt(m.p_values[term], 4)) : "—"}</td>
+              <td class="num">[${fmt(ci.lower, 3)}, ${fmt(ci.upper, 3)}]</td>
+              <td class="num">${vif}</td>
+            </tr>`;
+        }).join("");
+        return `
+          <div style="border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px; margin-bottom:16px;">
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <h3 style="margin:0;">${esc(m.title)}</h3>
+              <span class="badge badge-blue">n=${m.n} · R²=${fmt(m.r_squared, 3)} · Adj R²=${fmt(m.adjusted_r_squared, 3)} · F=${fmt(m.f_statistic, 2)}</span>
+            </div>
+            <p class="small muted">${esc(m.purpose)}</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Term</th><th class="num">B</th><th class="num">SE</th><th class="num">t</th><th class="num">p</th><th class="num">95% CI</th><th class="num">VIF</th></tr>
+                </thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+            <div class="small muted" style="margin-top:8px;">
+              Diagnostics — RMSE: ${fmt(m.diagnostics.rmse, 3)} · Durbin–Watson: ${fmt(m.diagnostics.durbin_watson, 3)} · Shapiro–Wilk p: ${fmt(m.diagnostics.shapiro_wilk_p, 4)} · Max Cook's D: ${fmt(m.diagnostics.max_cooks_distance, 3)} (influential &gt;4/n: ${m.diagnostics.influential_points_count})
+            </div>
+          </div>`;
+      }).join("");
+
+      // 5. Thematic summary
+      const tItems = themeRes.data.themes || [];
+      document.getElementById("theme-tbody").innerHTML = tItems.length
+        ? tItems.map((t) => `
+          <tr>
+            <td>Q${t.question_id}</td>
+            <td><span class="badge ${t.theme === "Uncoded" ? "badge-inactive" : "badge-blue"}">${esc(t.theme)}</span></td>
+            <td class="num">${t.count}</td>
+            <td class="num">${t.percentage_of_coded_responses !== null ? fmt(t.percentage_of_coded_responses, 1) + "%" : "—"}</td>
+          </tr>`).join("")
+        : `<tr><td colspan="4" class="muted">No open-ended feedback records found.</td></tr>`;
+    } catch (err) {
+      API.showBanner("an-error", "Analysis error: " + err.message, "danger");
+    }
+  }
+
+  document.getElementById("btn-run-all").addEventListener("click", runAll);
+  loadApps().then(runAll);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,239 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Manage Applications{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Application Catalogue</h1>
+    <p class="muted small">Add, edit, upload logos for, or deactivate mobile applications. Deactivation preserves historical responses.</p>
+  </div>
+  <button type="button" id="btn-new-app" class="btn btn-primary">+ Add Application</button>
+</div>
+
+<div id="apps-alert" class="alert hidden"></div>
+
+<div class="card card-compact">
+  <div class="filter-bar">
+    <div class="form-group">
+      <label class="form-label" for="search-input">Search</label>
+      <input type="search" id="search-input" placeholder="Search by name, category, or description...">
+    </div>
+    <div class="flex">
+      <button type="button" id="btn-search" class="btn btn-primary btn-sm">Search</button>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Logo</th>
+          <th>Application</th>
+          <th>Category</th>
+          <th class="num">Responses</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="apps-table-body">
+        <tr><td colspan="6" class="muted">Loading applications...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div id="app-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="modal-title" style="margin:0;">Add Application</h2>
+      <button type="button" id="modal-close" class="btn btn-outline btn-sm">Close</button>
+    </div>
+    <div id="modal-alert" class="alert alert-danger hidden"></div>
+    <form id="app-form">
+      <input type="hidden" id="edit-app-id">
+      <div class="form-group">
+        <label class="form-label" for="app-name">Application Name *</label>
+        <input type="text" id="app-name" maxlength="120" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="app-category">Category *</label>
+        <select id="app-category" required>
+          <option value="">Select category...</option>
+          <option value="Banking / Finance">Banking / Finance</option>
+          <option value="Shopping / E-commerce">Shopping / E-commerce</option>
+          <option value="Education / Learning">Education / Learning</option>
+          <option value="Transport / Ride-hailing">Transport / Ride-hailing</option>
+          <option value="Food delivery">Food delivery</option>
+          <option value="Communication / Social media">Communication / Social media</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="app-description">Description</label>
+        <textarea id="app-description" maxlength="1000" placeholder="Short description (optional)"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="app-logo">Logo (optional — PNG, JPG, or WebP, max 2 MB)</label>
+        <input type="file" id="app-logo" accept="image/png,image/jpeg,image/webp">
+        <div id="current-logo-wrap" class="small muted" style="margin-top:8px;"></div>
+      </div>
+      <div class="flex" style="justify-content:flex-end;">
+        <button type="button" id="modal-cancel" class="btn btn-outline">Cancel</button>
+        <button type="submit" id="modal-save" class="btn btn-primary">Save Application</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block admin_scripts %}
+<script>
+(function () {
+  const API = window.UsabilityAPI;
+  const esc = API.escapeHtml;
+  let appsCache = [];
+
+  function openModal(app = null) {
+    API.showBanner("modal-alert", "");
+    document.getElementById("app-form").reset();
+    document.getElementById("edit-app-id").value = app ? app.app_id : "";
+    document.getElementById("modal-title").textContent = app ? "Edit Application" : "Add Application";
+    document.getElementById("app-name").value = app ? app.name : "";
+    document.getElementById("app-category").value = app ? app.category : "";
+    document.getElementById("app-description").value = app && app.description ? app.description : "";
+
+    const logoWrap = document.getElementById("current-logo-wrap");
+    if (app && app.has_logo) {
+      logoWrap.innerHTML = `Current logo: <img src="${esc(app.logo_url)}?t=${Date.now()}" alt="logo" style="height:28px; vertical-align:middle; margin:0 8px; border-radius:4px;"> <button type="button" id="btn-remove-logo" class="btn btn-outline btn-sm">Remove Logo</button>`;
+      document.getElementById("btn-remove-logo").addEventListener("click", async () => {
+        try {
+          await API.request(`/api/v1/admin/apps/${app.app_id}/logo`, { method: "DELETE" });
+          logoWrap.textContent = "Logo removed.";
+          loadApps();
+        } catch (err) {
+          API.showBanner("modal-alert", err.message, "danger");
+        }
+      });
+    } else {
+      logoWrap.textContent = "";
+    }
+    document.getElementById("app-modal").classList.add("open");
+  }
+
+  function closeModal() {
+    document.getElementById("app-modal").classList.remove("open");
+  }
+
+  async function loadApps() {
+    const search = document.getElementById("search-input").value.trim();
+    const tbody = document.getElementById("apps-table-body");
+    try {
+      const res = await API.request("/api/v1/admin/apps" + API.buildQuery({ search, per_page: 100 }));
+      appsCache = res.data || [];
+      if (!appsCache.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="muted">No applications found. Click <strong>+ Add Application</strong> to create one.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = appsCache.map((a) => {
+        const initials = a.name.slice(0, 2).toUpperCase();
+        const logoHtml = a.has_logo
+          ? `<img class="app-logo-thumb" style="width:34px;height:34px;" src="${esc(a.logo_url)}" alt="${esc(a.name)}">`
+          : `<span class="app-logo-thumb" style="width:34px;height:34px;font-size:0.78rem;">${esc(initials)}</span>`;
+        return `
+          <tr>
+            <td>${logoHtml}</td>
+            <td>
+              <strong>${esc(a.name)}</strong>
+              ${a.description ? `<div class="small muted">${esc(a.description)}</div>` : ""}
+            </td>
+            <td>${esc(a.category)}</td>
+            <td class="num">${a.response_count}</td>
+            <td><span class="badge ${a.is_active ? "badge-active" : "badge-inactive"}">${a.is_active ? "Active" : "Inactive"}</span></td>
+            <td>
+              <div class="flex">
+                <button type="button" class="btn btn-outline btn-sm btn-edit" data-id="${a.app_id}">Edit</button>
+                <button type="button" class="btn btn-outline btn-sm btn-toggle" data-id="${a.app_id}" data-active="${a.is_active ? "1" : "0"}">${a.is_active ? "Deactivate" : "Activate"}</button>
+              </div>
+            </td>
+          </tr>`;
+      }).join("");
+
+      tbody.querySelectorAll(".btn-edit").forEach((b) => {
+        b.addEventListener("click", () => {
+          const app = appsCache.find((x) => x.app_id === Number(b.dataset.id));
+          if (app) openModal(app);
+        });
+      });
+
+      tbody.querySelectorAll(".btn-toggle").forEach((b) => {
+        b.addEventListener("click", async () => {
+          const id = Number(b.dataset.id);
+          const next = b.dataset.active !== "1";
+          try {
+            await API.request(`/api/v1/admin/apps/${id}/status`, {
+              method: "PATCH",
+              body: { is_active: next },
+            });
+            API.showBanner("apps-alert", `Application ${next ? "activated" : "deactivated"}.`, "success");
+            loadApps();
+          } catch (err) {
+            API.showBanner("apps-alert", err.message, "danger");
+          }
+        });
+      });
+    } catch (err) {
+      API.showBanner("apps-alert", "Failed to load apps: " + err.message, "danger");
+    }
+  }
+
+  document.getElementById("app-form").addEventListener("submit", async (evt) => {
+    evt.preventDefault();
+    API.showBanner("modal-alert", "");
+    const editId = document.getElementById("edit-app-id").value;
+    const body = {
+      name: document.getElementById("app-name").value.trim(),
+      category: document.getElementById("app-category").value,
+      description: document.getElementById("app-description").value.trim() || null,
+    };
+    const saveBtn = document.getElementById("modal-save");
+    saveBtn.disabled = true;
+    try {
+      let saved;
+      if (editId) {
+        const current = appsCache.find((x) => x.app_id === Number(editId));
+        body.is_active = current ? current.is_active : true;
+        saved = await API.request(`/api/v1/admin/apps/${editId}`, { method: "PUT", body });
+      } else {
+        saved = await API.request("/api/v1/admin/apps", { method: "POST", body });
+      }
+      const logoFile = document.getElementById("app-logo").files[0];
+      if (logoFile) {
+        const fd = new FormData();
+        fd.append("logo", logoFile);
+        await API.request(`/api/v1/admin/apps/${saved.data.app_id}/logo`, { method: "POST", body: fd });
+      }
+      closeModal();
+      API.showBanner("apps-alert", editId ? "Application updated." : "Application created.", "success");
+      loadApps();
+    } catch (err) {
+      API.showBanner("modal-alert", err.message, "danger");
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("btn-new-app").addEventListener("click", () => openModal(null));
+  document.getElementById("modal-close").addEventListener("click", closeModal);
+  document.getElementById("modal-cancel").addEventListener("click", closeModal);
+  document.getElementById("btn-search").addEventListener("click", loadApps);
+  document.getElementById("search-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); loadApps(); }
+  });
+
+  loadApps();
+})();
+</script>
+{% endblock %}
